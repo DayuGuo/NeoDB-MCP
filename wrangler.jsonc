@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "neodb-mcp",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-05-01",
+  "workers_dev": true,
+  "vars": {
+    "NEODB_ORIGIN": "https://neodb.social"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV"
+    }
+  ],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MARK_WRITER",
+        "class_name": "MarkWriter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MarkWriter"
+      ]
+    }
+  ]
+}

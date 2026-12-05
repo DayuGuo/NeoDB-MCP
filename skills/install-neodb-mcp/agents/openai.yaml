@@ -1,0 +1,4 @@
+interface:
+  display_name: "Install NeoDB MCP"
+  short_description: "Deploy NeoDB MCP on Cloudflare and connect ChatGPT"
+  default_prompt: "Use $install-neodb-mcp to deploy NeoDB MCP to my Cloudflare account and connect it to ChatGPT."
