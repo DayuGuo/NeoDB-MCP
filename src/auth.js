@@ -20,6 +20,7 @@ async function handle(request, env) {
 <main><h1>授权连接 NeoDB</h1><p>应用 <strong>${escape(details.clientName)}</strong> 请求通过此服务访问你的 NeoDB 账户。
 授权将返回 <strong>${escape(details.redirectHost)}</strong>。</p>
 <p>允许后，可搜索作品、查看详情并读取你的书架。${canWrite ? '同时允许修改标记、评分和短评，以及从链接导入公共条目。' : ''}</p>
+${details.redirectIsLoopback ? '<p><strong>请注意：</strong>授权码会回到你这台电脑。占用该地址的任何本机程序都可能收到它，请确认是你刚刚打开的客户端。</p>' : ''}
 <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escape(handle)}">
 <button name="decision" value="approve">继续到 NeoDB 授权</button> <button name="decision" value="deny">取消</button></form></main></html>`;
     return new Response(html, { headers });
@@ -76,7 +77,7 @@ export const authHandler = {
     catch (error) {
       if (!(error instanceof AuthorizationError)) throw error;
       if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
-      return new Response('授权请求无效或已过期，请在 ChatGPT 中重新连接。', { status: 400 });
+      return new Response('授权请求无效或已过期，请在客户端中重新连接。', { status: 400 });
     }
   },
 };

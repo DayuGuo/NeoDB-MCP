@@ -27,11 +27,16 @@ async function configure() {
   const { client_id, client_secret } = await registered.json();
   if (!client_id || !client_secret) throw Error('NeoDB 没有返回 OAuth 应用凭据。');
   const cli = fileURLToPath(new URL('node_modules/wrangler/bin/wrangler.js', root));
-  const result = spawnSync(process.execPath, [cli, 'secret', 'bulk'], { cwd: root,
-    input: JSON.stringify({ PUBLIC_ORIGIN: worker.origin, NEODB_CLIENT_ID: client_id, NEODB_CLIENT_SECRET: client_secret }),
-    stdio: ['pipe', 'inherit', 'inherit'],
+  const payload = JSON.stringify({ PUBLIC_ORIGIN: worker.origin, NEODB_CLIENT_ID: client_id, NEODB_CLIENT_SECRET: client_secret });
+  const result = spawnSync(process.execPath, [cli, 'secret', 'bulk'], {
+    cwd: root, input: payload, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
   });
+  // Wrangler's error text can echo the request. Strip the credentials before they reach a terminal or an agent transcript.
+  const redact = text => [client_id, client_secret].reduce((out, secret) => out.split(secret).join('[redacted]'), text ?? '');
+  if (result.stdout) process.stdout.write(redact(result.stdout));
+  if (result.stderr) process.stderr.write(redact(result.stderr));
   if (result.error || result.status !== 0) throw Error('Cloudflare 写入配置失败，请检查 Wrangler 账户和 Worker 名称。');
-  console.log('ChatGPT MCP 地址为 ' + worker.origin + '/mcp');
+  console.log('MCP 地址为 ' + worker.origin + '/mcp');
+  console.log('已写入的密钥名称：PUBLIC_ORIGIN、NEODB_CLIENT_ID、NEODB_CLIENT_SECRET。值未打印。');
 }
 configure().catch(error => { console.error(error.message); process.exitCode = 1; });

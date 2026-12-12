@@ -2,9 +2,9 @@
 
 [English](README.en.md)
 
-在 ChatGPT 里搜索和管理自己的 NeoDB 书影音。每位用户用自己的 NeoDB 账号登录。服务运行在你自己的 Cloudflare Worker 上，个人使用可以从免费套餐开始。
+在自己的助手里搜索和管理 NeoDB 书影音。服务运行在你自己的 Cloudflare Worker 上，个人使用可以从免费套餐开始。用 OAuth 时，每个人用自己的 NeoDB 账号登录。
 
-| 你想做什么 | 可以对 ChatGPT 说 |
+| 你想做什么 | 可以对助手说 |
 | --- | --- |
 | 搜索作品、比较版本、看详情 | “搜《尼罗河上的惨案》这本书，列出译者和出版社。” |
 | 查看书架、批量查标记 | “列出我看完的电影。”或“这几部里哪些我已经看过？” |
@@ -15,50 +15,20 @@
 
 ## 开始之前
 
-准备一个 NeoDB 账号、一个启用了 `workers.dev` 子域名的 Cloudflare 账号，以及允许添加自定义 MCP 的 ChatGPT 网页版账号。可用的读写功能取决于 ChatGPT 套餐和工作区权限。[ChatGPT 接入和权限](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) · [Cloudflare 免费额度](https://developers.cloudflare.com/workers/platform/limits/)
+准备一个 NeoDB 账号，和一个可以创建 Worker、并已启用 `workers.dev` 子域名的 Cloudflare 账号。个人使用可以放在 [Workers 免费额度](https://developers.cloudflare.com/workers/platform/limits/)里。部署完成后，可以把同一个地址接给 ChatGPT、Claude、Grok、Codex、Cursor，或其他支持远程 MCP 的助手。
 
-## 方式一 · 用 Codex Skill 安装
+## 用助手安装
 
-1. 在 Codex 中输入下面这句话，安装部署 Skill。
+安装步骤只写在 [SKILL.md](SKILL.md) 里。助手会按这份说明检查环境、部署、确认地址，并帮你接到正在用的助手。令牌只在你自己的终端里输入，不要贴到聊天里。
 
-   ```text
-   $skill-installer 安装 https://github.com/DayuGuo/NeoDB-MCP/tree/main/skills/install-neodb-mcp
-   ```
+在 macOS 或 Linux 的终端运行这一条。它会把同一份文件装进 Codex 和 Claude Code：
 
-2. 在下一轮对话中输入：
+```sh
+mkdir -p ~/.agents/skills/neodb-mcp ~/.claude/skills/neodb-mcp && curl -fsSL https://raw.githubusercontent.com/DayuGuo/NeoDB-MCP/v0.3.0/SKILL.md | tee ~/.agents/skills/neodb-mcp/SKILL.md > ~/.claude/skills/neodb-mcp/SKILL.md && test -s ~/.claude/skills/neodb-mcp/SKILL.md
+```
 
-   ```text
-   $install-neodb-mcp 把 NeoDB MCP 部署到我的 Cloudflare 账户，并连接 ChatGPT 网页版。
-   ```
+这条命令要等仓库打上 `v0.3.0` 标签之后才能下载到文件。然后新开一轮对话，说：「请按 NeoDB MCP 的 skill，帮我部署并接到我正在用的助手。」
 
-3. Codex 会检查环境、测试、部署并给出 MCP 地址。在官方页面完成 Cloudflare 登录和 NeoDB 授权即可。如果需要手动填写插件信息，按下文“连接 ChatGPT”的步骤操作。
+不想装文件的话，打开 [v0.3.0 的 SKILL.md](https://github.com/DayuGuo/NeoDB-MCP/blob/v0.3.0/SKILL.md)，全选复制，粘贴到任意助手的新对话里，并加上上面那句话。Windows 上也用这个办法。
 
-## 方式二 · 手动安装
-
-1. 安装 Git、Node.js 24 和 pnpm 11.25.0。已有 Node.js 和 npm 时，可用 `npm install -g pnpm@11.25.0` 安装 pnpm。下载项目并运行本地测试。
-
-   ```sh
-   git clone https://github.com/DayuGuo/NeoDB-MCP.git
-   cd NeoDB-MCP
-   pnpm install --frozen-lockfile
-   pnpm test
-   ```
-
-2. 默认使用 `neodb.social`。如需其他兼容实例，先改 [wrangler.jsonc](wrangler.jsonc) 中的 `NEODB_ORIGIN`。首次部署时，若账户里已有其他项目叫 `neodb-mcp`，也在这个文件中为新 Worker 改一个名字。然后登录并部署。
-
-   ```sh
-   pnpm exec wrangler login
-   pnpm run deploy
-   ```
-
-3. 将示例地址换成上一步输出的 **Worker 根地址**，在同一项目、同一 Cloudflare 账户下运行以下命令。脚本会向 NeoDB 注册应用，把凭据写入 Cloudflare Secrets，并输出以 `/mcp` 结尾的连接地址。
-
-   ```sh
-   pnpm run configure:neodb https://neodb-mcp.YOUR-SUBDOMAIN.workers.dev
-   ```
-
-## 连接 ChatGPT
-
-1. 打开 ChatGPT 网页版的 **Plugins → + → Add custom MCP server**，名称填 `NeoDB`，地址粘贴上一步输出的完整 `https://…/mcp`。
-2. 认证选 **OAuth**。如需选择注册方式，选 **Dynamic Client Registration（DCR）**，客户端 ID 和密钥留空。
-3. 创建并连接插件，登录 NeoDB 并授权。返回 ChatGPT 后选择 `@NeoDB`，试一句“列出我最近看完的电影”。能看到自己的记录或空书架，就说明账户已接通。
+代码固定在发布标签 `v0.3.0`，不要直接部署 `main`。自己动手时，打开 `SKILL.md`，按同样的顺序做。以前的 Codex Skill 目录只保留跳转，不再另写一套步骤。
