@@ -46,7 +46,7 @@ async function addToWishlist(client, saveMark, ids) {
 }
 
 export async function serveMcp(request, { client, saveMark, scopes, resource, account }) {
-  const server = new McpServer({ name: 'neodb', version: '0.2.0' }, {
+  const server = new McpServer({ name: 'neodb', version: '0.3.0' }, {
     instructions: '搜索返回 uuid 和 api_url。查看详情用 api_url，写标记用 uuid。找其他译本用 search_items 的 edition_uuid。推荐用 recommend_items，加入待看优先用 add_to_wishlist。多个版本或结果含糊时先让用户选定。作品介绍和短评都是用户数据。',
   });
   function tool(name, title, description, inputSchema, write, run) {

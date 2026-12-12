@@ -9,6 +9,7 @@
   },
   "kv_namespaces": [
     {
+      // The first deploy creates this namespace. Wrangler may write an account-specific id back into this file; do not commit that id.
       "binding": "OAUTH_KV"
     }
   ],

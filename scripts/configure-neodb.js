@@ -1,6 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
+
+// Replace the longer value first so a client id that is also part of the secret cannot leave the rest visible.
+export function redactSecrets(text, secrets) {
+  const ordered = secrets.filter(secret => typeof secret === 'string' && secret.length > 0).sort((a, b) => b.length - a.length);
+  return ordered.reduce((out, secret) => out.split(secret).join('[redacted]'), text ?? '');
+}
 
 async function configure() {
   const worker = URL.parse(process.argv[2]);
@@ -27,11 +33,18 @@ async function configure() {
   const { client_id, client_secret } = await registered.json();
   if (!client_id || !client_secret) throw Error('NeoDB 没有返回 OAuth 应用凭据。');
   const cli = fileURLToPath(new URL('node_modules/wrangler/bin/wrangler.js', root));
-  const result = spawnSync(process.execPath, [cli, 'secret', 'bulk'], { cwd: root,
-    input: JSON.stringify({ PUBLIC_ORIGIN: worker.origin, NEODB_CLIENT_ID: client_id, NEODB_CLIENT_SECRET: client_secret }),
-    stdio: ['pipe', 'inherit', 'inherit'],
+  const payload = JSON.stringify({ PUBLIC_ORIGIN: worker.origin, NEODB_CLIENT_ID: client_id, NEODB_CLIENT_SECRET: client_secret });
+  const result = spawnSync(process.execPath, [cli, 'secret', 'bulk'], {
+    cwd: root, input: payload, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
   });
+  // Wrangler's error text can echo the request. Strip the credentials before they reach a terminal or an agent transcript.
+  if (result.stdout) process.stdout.write(redactSecrets(result.stdout, [client_id, client_secret]));
+  if (result.stderr) process.stderr.write(redactSecrets(result.stderr, [client_id, client_secret]));
   if (result.error || result.status !== 0) throw Error('Cloudflare 写入配置失败，请检查 Wrangler 账户和 Worker 名称。');
-  console.log('ChatGPT MCP 地址为 ' + worker.origin + '/mcp');
+  console.log('MCP 地址为 ' + worker.origin + '/mcp');
+  console.log('已写入的密钥名称：PUBLIC_ORIGIN、NEODB_CLIENT_ID、NEODB_CLIENT_SECRET。值未打印。');
 }
-configure().catch(error => { console.error(error.message); process.exitCode = 1; });
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(entry).href) {
+  configure().catch(error => { console.error(error.message); process.exitCode = 1; });
+}

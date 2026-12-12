@@ -18,7 +18,8 @@ test('OAuth linking and all eight MCP tools on workerd', async t => {
   const other = { ...fresh, uuid: 'Other', api_url: '/api/book/Other' };
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true, scriptPath: 'dist/worker.js', compatibilityDate: '2026-05-01', compatibilityFlags: ['nodejs_compat'],
-    bindings: { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', NEODB_CLIENT_ID: 'upstream-client', NEODB_CLIENT_SECRET: 'test-secret' },
+    bindings: { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', NEODB_CLIENT_ID: 'upstream-client', NEODB_CLIENT_SECRET: 'test-secret',
+      EXTRA_REDIRECT_URIS: 'https://hooks.example.com/oauth/callback' },
     kvNamespaces: ['OAUTH_KV'], durableObjects: { MARK_WRITER: { className: 'MarkWriter', useSQLite: true } },
     outboundService: async req => {
       const u = new URL(req.url);
@@ -73,14 +74,30 @@ test('OAuth linking and all eight MCP tools on workerd', async t => {
   assert.equal(response.status, 401);
   const resource = await (await send('/.well-known/oauth-protected-resource/mcp')).json();
   assert.equal(resource.resource, origin + '/mcp');
-  const registered = await send('/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_name: 'Test ChatGPT client', redirect_uris: [callback], token_endpoint_auth_method: 'none' }) });
+  const register = (name, uris) => send('/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: name, redirect_uris: uris, token_endpoint_auth_method: 'none' }) });
+  const registered = await register('Test ChatGPT client', [callback]);
   assert.equal(registered.status, 201);
+  assert.equal((await register('Claude', ['https://claude.ai/api/mcp/auth_callback'])).status, 201);
+  assert.equal((await register('Cursor', ['https://www.cursor.com/agents/mcp/oauth/callback', 'http://localhost:8787/callback'])).status, 201);
+  assert.equal((await register('Codex', ['http://127.0.0.1:9/callback/XuuuHAzzHOni'])).status, 201);
+  assert.equal((await register('Owner extra', ['https://hooks.example.com/oauth/callback'])).status, 201);
+  const deniedRegistration = await register('Evil', ['https://evil.example/callback']);
+  assert.equal(deniedRegistration.status, 400);
+  assert.equal((await deniedRegistration.json()).error, 'invalid_redirect_uri');
+  assert.equal((await register('Mixed', ['https://claude.ai/api/mcp/auth_callback', 'https://evil.example/callback'])).status, 400);
+  assert.equal((await register('Lookalike', ['http://127.0.0.1.evil.com/callback'])).status, 400);
   const { client_id } = await registered.json();
   const verifier = 'test-verifier-for-neodb-authorization-code-flow-1234567';
   const parameters = new URLSearchParams({ client_id, redirect_uri: callback, response_type: 'code',
     resource: resource.resource, scope: 'read write', state: 'test-client-state', code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url') });
+  const local = await register('Loopback warning', ['http://127.0.0.1:8787/callback']);
+  assert.equal(local.status, 201);
+  const localPage = await send('/authorize?' + new URLSearchParams({ ...Object.fromEntries(parameters), client_id: (await local.json()).client_id,
+    redirect_uri: 'http://127.0.0.1:8787/callback', state: 'local' }));
+  assert.equal(localPage.status, 200);
+  assert.match(await localPage.text(), /请注意/);
   const unsupported = new URLSearchParams(parameters);
   unsupported.set('scope', 'unknown');
   const denied = await send('/authorize?' + unsupported);
@@ -112,6 +129,14 @@ test('OAuth linking and all eight MCP tools on workerd', async t => {
   const client = new Client({ name: 'test', version: '1' });
   await client.connect(transport);
   t.after(() => client.close());
+  const crossTransport = new StreamableHTTPClientTransport(new URL(resource.resource), {
+    requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token, Origin: 'https://claude.ai' } },
+    fetch: (url, init) => send(String(url), init),
+  });
+  const cross = new Client({ name: 'claude-origin', version: '1' });
+  await cross.connect(crossTransport);
+  t.after(() => cross.close());
+  assert.equal((await cross.listTools()).tools.length, 8);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['add_to_wishlist', 'get_item', 'get_my_marks', 'import_item', 'list_shelf', 'mark_item', 'recommend_items', 'search_items']);
   const call = async (name, args) => {
@@ -149,4 +174,72 @@ test('OAuth linking and all eight MCP tools on workerd', async t => {
   }
   assert.equal((await call('import_item', source)).status, 'pending');
   assert.equal((await call('import_item', source)).item.uuid, item.uuid);
+});
+
+test('the owner bearer acts as the deployer and ignores browser Origin', async t => {
+  const origin = 'https://neodb-mcp.example.org';
+  const access = 'a'.repeat(43);
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true, scriptPath: 'dist/worker.js', compatibilityDate: '2026-05-01', compatibilityFlags: ['nodejs_compat'],
+    bindings: { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', NEODB_CLIENT_ID: 'upstream-client', NEODB_CLIENT_SECRET: 'test-secret',
+      ACCESS_TOKEN: access, NEODB_TOKEN: 'neo-owner' },
+    kvNamespaces: ['OAUTH_KV'], durableObjects: { MARK_WRITER: { className: 'MarkWriter', useSQLite: true } },
+    outboundService: async req => {
+      const u = new URL(req.url);
+      assert.equal(u.origin, 'https://neo.example');
+      assert.equal(req.headers.get('Authorization'), 'Bearer neo-owner');
+      if (u.pathname === '/api/me') return Response.json({ username: 'owner' });
+      if (u.pathname === '/api/me/shelf/complete') return Response.json({ data: [], count: 0, pages: 0 });
+      throw Error('Unexpected upstream request ' + u.pathname);
+    },
+  }));
+  t.after(() => mf.dispose());
+  const send = (url, init) => mf.dispatchFetch(String(url), init);
+  async function connect(authorization) {
+    const transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
+      requestInit: { headers: { Authorization: authorization, Origin: 'https://grok.com' } },
+      fetch: send,
+    });
+    const client = new Client({ name: 'owner', version: '1' });
+    await client.connect(transport);
+    t.after(() => client.close());
+    return client;
+  }
+  const owner = await connect('Bearer ' + access);
+  const shelf = await owner.callTool({ name: 'list_shelf', arguments: { shelf_type: 'complete' } });
+  assert.ok(!shelf.isError, shelf.content?.[0]?.text);
+  await connect(access);
+  await connect('Bearer Bearer ' + access);
+  await assert.rejects(connect('Bearer ' + 'b'.repeat(43)));
+  const missing = new Miniflare(convertV4MiniflareOptions({
+    modules: true, scriptPath: 'dist/worker.js', compatibilityDate: '2026-05-01', compatibilityFlags: ['nodejs_compat'],
+    bindings: { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', ACCESS_TOKEN: access },
+    kvNamespaces: ['OAUTH_KV'], durableObjects: { MARK_WRITER: { className: 'MarkWriter', useSQLite: true } },
+  }));
+  t.after(() => missing.dispose());
+  const unfinished = await missing.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + access } });
+  assert.equal(unfinished.status, 503);
+  const neoToken = 'n'.repeat(43);
+  const wrongBearer = await mf.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + neoToken } });
+  assert.equal(wrongBearer.status, 401);
+});
+
+test('a missing, empty, blank, or short owner token never authorizes', async () => {
+  const origin = 'https://neodb-mcp.example.org';
+  const presented = 'p'.repeat(43);
+  const base = { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', NEODB_CLIENT_ID: 'upstream-client', NEODB_CLIENT_SECRET: 'test-secret' };
+  async function status(bindings, authorization) {
+    const mf = new Miniflare(convertV4MiniflareOptions({
+      modules: true, scriptPath: 'dist/worker.js', compatibilityDate: '2026-05-01', compatibilityFlags: ['nodejs_compat'],
+      bindings, kvNamespaces: ['OAUTH_KV'], durableObjects: { MARK_WRITER: { className: 'MarkWriter', useSQLite: true } },
+    }));
+    const response = await mf.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: authorization } });
+    await mf.dispose();
+    return response.status;
+  }
+  assert.equal(await status(base, 'Bearer ' + presented), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: '' }, 'Bearer ' + presented), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: 'short' }, 'Bearer short'), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: ' '.repeat(40) }, 'Bearer ' + ' '.repeat(40)), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: presented, NEODB_TOKEN: 'n'.repeat(43) }, 'Bearer ' + 'n'.repeat(43)), 401);
 });
