@@ -53,7 +53,7 @@ pnpm test
 
 ## 3. Instance and Worker name
 
-- Another NeoDB instance: change `NEODB_ORIGIN` in `wrangler.jsonc` before deploying and before configure. The configure script reads that value.
+- Another NeoDB instance: change `NEODB_ORIGIN` in `wrangler.jsonc` before the first deploy. The configure script reads that file, and the running Worker only sees the value from the last deploy. If you change it later, deploy again before `configure:neodb`.
 - The Worker name is `neodb-mcp`. If the signed-in account already has a Worker with that name and the person does not want to replace it, change `name` in `wrangler.jsonc` before the first deploy. Confirm the account and the name with the person.
 
 ## 4. Sign in and deploy
@@ -62,7 +62,7 @@ pnpm test
 pnpm exec wrangler whoami
 ```
 
-If that is not the right account, or it asks for login:
+A non-zero exit here means Wrangler is not logged in yet. That is the cue to log in, not a broken checkout. If that is not the right account, or it asks for login:
 
 ```sh
 pnpm exec wrangler login
@@ -74,15 +74,15 @@ The person finishes Cloudflare's browser login. Do not ask for their password.
 pnpm run deploy
 ```
 
-On a fresh account Wrangler may ask to create the `OAUTH_KV` namespace. Create a new one. It may write an account-specific `id` back into `wrangler.jsonc`. That id is not a secret. Do not commit it.
+On a fresh account Wrangler asks to create the `OAUTH_KV` namespace. Create a new one. It may write an account-specific `id` back into `wrangler.jsonc`. That id is not a secret. Do not commit it.
 
-If the terminal cannot prompt, the person creates the namespace and you put only the id into the local config:
+If the terminal cannot answer that prompt, create the namespace and let Wrangler fill in the existing binding. Do not add a second `OAUTH_KV` entry. Then deploy again. Do not commit the id.
 
 ```sh
-pnpm exec wrangler kv namespace create OAUTH_KV
+pnpm exec wrangler kv namespace create OAUTH_KV --binding OAUTH_KV --update-config
 ```
 
-If deploy says the account has no `workers.dev` subdomain, the person runs `pnpm exec wrangler subdomain` and answers its prompt, or sets the subdomain from the Workers overview in the Cloudflare dashboard. Then deploy again.
+There is no `wrangler subdomain` command. If the account has no `workers.dev` subdomain, `wrangler deploy` asks whether to register one and what to name it. Answer those prompts. If it cannot ask, it prints a Cloudflare dashboard link. The person opens that link, registers the subdomain, and you deploy again. Do not copy an account id into the chat.
 
 From the deploy output, keep the HTTPS origin, such as `https://neodb-mcp.SUBDOMAIN.workers.dev`. Do not invent the subdomain.
 
@@ -136,7 +136,7 @@ curl -fsS https://HOST/.well-known/oauth-protected-resource/mcp
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://HOST/mcp
 ```
 
-The first body has `"name": "NeoDB MCP"`. The metadata `resource` is `https://HOST/mcp`. The POST returns `401`. `503` means configure did not finish or the owner bearer is only half set. `404` means this host is not the `PUBLIC_ORIGIN` that was saved.
+The first body has `"name": "NeoDB MCP"`. The metadata `resource` is `https://HOST/mcp`. The POST returns `401`. These three requests send no bearer token. `503` means the OAuth secrets from step 5 are not in place yet. `404` means this host is not the `PUBLIC_ORIGIN` that was saved. A matching owner bearer with no `NEODB_TOKEN` also returns `503`, but only on a request that actually sends that bearer. If a check fails because the connection is refused, wait briefly and run the same three commands once more.
 
 Tell the person two facts separately: whether these checks passed, and whether a later signed-in tool call passed.
 

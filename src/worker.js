@@ -79,11 +79,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/') return Response.json({ name: 'NeoDB MCP', endpoint: '/mcp', auth: 'OAuth' });
-    const ownerToken = typeof env.ACCESS_TOKEN === 'string' && env.ACCESS_TOKEN.length >= 32 ? env.ACCESS_TOKEN : '';
+    const ownerToken = typeof env.ACCESS_TOKEN === 'string' && env.ACCESS_TOKEN.trim().length >= 32 ? env.ACCESS_TOKEN : '';
     if (url.pathname === '/mcp' && ownerToken) {
       let matched = false;
       for (const candidate of presentedOwnerTokens(request.headers.get('Authorization'))) {
-        if (await sameSecret(candidate, ownerToken)) { matched = true; break; }
+        matched = await sameSecret(candidate, ownerToken) || matched;
       }
       if (matched) {
         if (!env.NEODB_TOKEN || !env.PUBLIC_ORIGIN) return new Response('Owner token setup required.', { status: 503 });

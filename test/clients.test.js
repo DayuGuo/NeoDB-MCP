@@ -32,4 +32,6 @@ test('owner token parsing accepts a raw token or a Bearer scheme', async () => {
   assert.equal(await sameSecret(token, token), true);
   assert.equal(await sameSecret(token, 'b'.repeat(43)), false);
   assert.equal(await sameSecret('short', 'short'), false);
+  assert.equal(await sameSecret('', ''), false);
+  assert.equal(await sameSecret(' '.repeat(40), ''), false);
 });

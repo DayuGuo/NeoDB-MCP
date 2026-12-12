@@ -219,4 +219,27 @@ test('the owner bearer acts as the deployer and ignores browser Origin', async t
   t.after(() => missing.dispose());
   const unfinished = await missing.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + access } });
   assert.equal(unfinished.status, 503);
+  const neoToken = 'n'.repeat(43);
+  const wrongBearer = await mf.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + neoToken } });
+  assert.equal(wrongBearer.status, 401);
+});
+
+test('a missing, empty, blank, or short owner token never authorizes', async () => {
+  const origin = 'https://neodb-mcp.example.org';
+  const presented = 'p'.repeat(43);
+  const base = { PUBLIC_ORIGIN: origin, NEODB_ORIGIN: 'https://neo.example', NEODB_CLIENT_ID: 'upstream-client', NEODB_CLIENT_SECRET: 'test-secret' };
+  async function status(bindings, authorization) {
+    const mf = new Miniflare(convertV4MiniflareOptions({
+      modules: true, scriptPath: 'dist/worker.js', compatibilityDate: '2026-05-01', compatibilityFlags: ['nodejs_compat'],
+      bindings, kvNamespaces: ['OAUTH_KV'], durableObjects: { MARK_WRITER: { className: 'MarkWriter', useSQLite: true } },
+    }));
+    const response = await mf.dispatchFetch(origin + '/mcp', { method: 'POST', headers: { Authorization: authorization } });
+    await mf.dispose();
+    return response.status;
+  }
+  assert.equal(await status(base, 'Bearer ' + presented), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: '' }, 'Bearer ' + presented), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: 'short' }, 'Bearer short'), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: ' '.repeat(40) }, 'Bearer ' + ' '.repeat(40)), 401);
+  assert.equal(await status({ ...base, ACCESS_TOKEN: presented, NEODB_TOKEN: 'n'.repeat(43) }, 'Bearer ' + 'n'.repeat(43)), 401);
 });
